@@ -12,7 +12,7 @@ if (!repo || !token || !apiKey) throw new Error('Required review configuration i
 const isAuthorizedManualRequest = () => {
   if (process.env.GITHUB_EVENT_NAME !== 'issue_comment') return true;
   const comment = event.comment || {};
-  return /^(OWNER|MEMBER)$/.test(comment.author_association || '') &&
+  return /^(OWNER|MEMBER|COLLABORATOR)$/.test(comment.author_association || '') &&
     /^\/gemini review\s*$/i.test((comment.body || '').trim());
 };
 
@@ -111,7 +111,14 @@ const geminiRequest = {
 };
 let geminiResponse;
 for (let attempt = 0; attempt < 3; attempt += 1) {
-  geminiResponse = await fetch(geminiUrl, { ...geminiRequest, signal: AbortSignal.timeout(120_000) });
+  try {
+    geminiResponse = await fetch(geminiUrl, { ...geminiRequest, signal: AbortSignal.timeout(120_000) });
+  } catch {
+    if (attempt === 2) throw new Error('Gemini API transport failed after 3 attempts; response body omitted.');
+    const jitterMs = Math.floor(Math.random() * 2_000);
+    await new Promise((resolve) => setTimeout(resolve, 2_000 * (2 ** attempt) + jitterMs));
+    continue;
+  }
   if (geminiResponse.ok) break;
   if (![429, 500, 502, 503, 504].includes(geminiResponse.status) || attempt === 2) {
     throw new Error(`Gemini API returned HTTP ${geminiResponse.status} after ${attempt + 1} attempt(s); response body omitted.`);
